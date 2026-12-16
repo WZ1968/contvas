@@ -1,0 +1,15 @@
+{
+  "name": "contvas-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CONTROL_VAS - app web (PWA) para visualizar e controlar o hidrometro via MQTT",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cloudflared": "^0.9.0",
+    "express": "^4.21.2",
+    "mqtt": "^5.10.4"
+  }
+}

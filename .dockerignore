@@ -1,0 +1,9 @@
+node_modules
+certs
+simulacao
+*.log
+*.json.bak
+.git
+iniciar-servidor.bat
+historico.json
+diario.json

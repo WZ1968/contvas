@@ -1,0 +1,12 @@
+node_modules
+certs
+*.log
+*.json.bak
+.DS_Store
+.vscode
+.history
+simulacao/*.log
+
+# dados de runtime (ficam no volume /data no servidor)
+historico.json
+diario.json
