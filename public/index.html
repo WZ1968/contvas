@@ -1,250 +1,552 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b1220">
-<title>CONTROL_VAS</title>
+<meta name="theme-color" content="#070b16">
+<title>CONTROL_VAS — Hidrômetro inteligente</title>
 <link rel="manifest" href="manifest.json">
+<script src="echarts.min.js"></script>
 <style>
 :root{
-  --bg:#0b1220; --card:#111a2e; --card2:#0f172a; --line:#1e293b;
-  --txt:#e6edf7; --dim:#8b9bb4; --azul:#38bdf8; --verde:#22c55e;
-  --amarelo:#f59e0b; --vermelho:#ef4444;
+  --bg:#050912; --bg2:#0b1224;
+  --card:rgba(15,24,44,.66); --card2:rgba(15,23,42,.55);
+  --line:rgba(148,163,184,.14);
+  --txt:#e9effb; --dim:#8b9bb4;
+  --azul:#38bdf8; --azul2:#0ea5e9; --roxo:#a78bfa;
+  --verde:#22c55e; --amarelo:#f59e0b; --vermelho:#ef4444;
+  --radius:22px; --shadow:0 18px 50px -18px rgba(0,0,0,.75);
 }
 *{box-sizing:border-box}
-body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
-  background:var(--bg);color:var(--txt);padding:14px 14px 28px;max-width:620px;margin:auto}
-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
-h1{font-size:19px;margin:0;letter-spacing:.3px}
-h1 small{display:block;font-size:11px;color:var(--dim);font-weight:400;margin-top:2px}
-.dot{width:10px;height:10px;border-radius:50%;background:var(--vermelho);
-  display:inline-block;margin-right:6px;transition:.3s}
-.dot.on{background:var(--verde);box-shadow:0 0 8px var(--verde)}
-.status{font-size:12px;color:var(--dim);display:flex;align-items:center;gap:8px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;
-  padding:14px;margin-bottom:12px}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.metric{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
-.metric .rot{font-size:11px;text-transform:uppercase;color:var(--dim);letter-spacing:.5px}
-.metric .val{font-size:24px;font-weight:700;margin-top:4px;color:var(--azul)}
-.metric .val small{font-size:12px;color:var(--dim);font-weight:400;margin-left:3px}
-.wide{grid-column:1 / -1}
-.metric .val.big{font-size:30px;color:var(--verde)}
-.linha{font-size:12px;color:var(--dim);display:flex;justify-content:space-between;
-  padding:5px 0;border-bottom:1px dashed var(--line)}
-.linha:last-child{border-bottom:0}
-.linha b{color:var(--txt);font-weight:500}
-button{width:100%;padding:12px;border:0;border-radius:10px;font-size:15px;
-  font-weight:600;cursor:pointer;background:var(--azul);color:#06283a;margin-top:8px}
-button.sec{background:#1e293b;color:var(--txt)}
-button.warn{background:var(--amarelo);color:#3b2400}
-input{width:100%;padding:11px;margin:6px 0;border-radius:10px;border:1px solid var(--line);
-  background:var(--card2);color:var(--txt);font-size:15px}
+html{scroll-behavior:smooth}
+body{
+  margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  color:var(--txt);padding:0 0 46px;min-height:100vh;overflow-x:hidden;
+  background:
+    radial-gradient(1000px 620px at 82% -12%, rgba(56,189,248,.20), transparent 62%),
+    radial-gradient(760px 520px at -8% 4%, rgba(139,92,246,.16), transparent 62%),
+    radial-gradient(900px 640px at 50% 112%, rgba(34,197,94,.10), transparent 62%),
+    var(--bg);
+}
+.wrap{max-width:920px;margin:0 auto;padding:0 16px}
+
+/* ---------- header ---------- */
+header{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:20px 16px 14px;max-width:920px;margin:0 auto;
+}
+.brand{display:flex;align-items:center;gap:13px;min-width:0}
+.logo{
+  width:46px;height:46px;flex:0 0 46px;border-radius:15px;display:grid;place-items:center;
+  background:linear-gradient(140deg,#22d3ee,#0ea5e9 45%,#6366f1);
+  box-shadow:0 0 0 1px rgba(255,255,255,.14) inset,0 12px 30px -8px rgba(56,189,248,.8);
+}
+.logo svg{width:26px;height:26px;display:block;filter:drop-shadow(0 2px 4px rgba(0,0,0,.35))}
+h1{font-size:20px;margin:0;letter-spacing:.6px;font-weight:800;line-height:1}
+h1 small{display:block;font-size:11px;color:var(--dim);font-weight:500;margin-top:3px;letter-spacing:.3px}
+.status{
+  font-size:12px;color:var(--dim);display:flex;align-items:center;gap:8px;
+  padding:8px 14px;border:1px solid var(--line);border-radius:999px;
+  background:rgba(15,23,42,.55);backdrop-filter:blur(12px);white-space:nowrap;
+}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--vermelho);display:inline-block;transition:.3s}
+.dot.on{background:var(--verde);box-shadow:0 0 12px var(--verde);animation:pulse-dot 2s infinite}
+@keyframes pulse-dot{0%,100%{opacity:1}50%{opacity:.5}}
+
+/* ---------- hero card ---------- */
+.hero{
+  position:relative;border-radius:28px;padding:22px;margin-bottom:14px;overflow:hidden;
+  border:1px solid rgba(148,163,184,.16);box-shadow:var(--shadow);
+  background:
+    radial-gradient(560px 300px at 92% 10%, rgba(34,197,94,.22), transparent 62%),
+    radial-gradient(420px 260px at 0% 100%, rgba(56,189,248,.18), transparent 62%),
+    linear-gradient(160deg, rgba(15,24,44,.92), rgba(9,14,28,.92));
+  display:flex;align-items:center;gap:18px;flex-wrap:wrap;
+}
+.hero .tema{flex:1;min-width:200px}
+.hero .rot{font-size:11px;text-transform:uppercase;color:var(--dim);letter-spacing:1.1px;font-weight:700}
+.hero .num{display:flex;align-items:baseline;gap:8px;margin-top:6px}
+.hero .val{font-size:58px;font-weight:800;letter-spacing:-1.5px;line-height:1;color:#f0fdf4;
+  text-shadow:0 0 40px rgba(34,197,94,.5);font-variant-numeric:tabular-nums}
+.hero .un{font-size:15px;color:var(--dim);font-weight:600}
+.hero .badge{
+  display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:700;letter-spacing:.4px;
+  text-transform:uppercase;padding:7px 13px;border-radius:999px;border:1px solid var(--line);
+  color:var(--dim);background:rgba(15,23,42,.6);margin-top:12px;
+}
+.hero .badge b{color:var(--txt)}
+.hero-gauge{flex:0 0 168px;height:168px;margin-left:auto}
+@media(max-width:560px){
+  .hero{padding:18px}
+  .hero .val{font-size:46px}
+  .hero-gauge{flex:0 0 132px;height:132px;margin:0 auto}
+}
+
+/* ---------- gauges (instrumentos redondos) ---------- */
+.dials{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px}
+.dial{
+  position:relative;border-radius:24px;padding:14px 12px 12px;text-align:center;
+  background:var(--card);border:1px solid var(--line);backdrop-filter:blur(12px);
+  box-shadow:var(--shadow);transition:transform .2s,border-color .25s;
+}
+.dial:hover{transform:translateY(-3px);border-color:rgba(148,163,184,.3)}
+.dial .gauge{width:100%;max-width:170px;height:126px;margin:0 auto;display:block}
+.dial .rot{
+  font-size:10.5px;text-transform:uppercase;color:var(--dim);letter-spacing:.9px;font-weight:700;
+  display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:2px;
+}
+.dial .rot svg{width:14px;height:14px;opacity:.85}
+.dial .val{position:absolute;left:0;right:0;top:56px;font-size:27px;font-weight:800;
+  letter-spacing:-.6px;font-variant-numeric:tabular-nums}
+.dial .val small{font-size:11px;color:var(--dim);font-weight:600;margin-left:2px}
+.dial .val .txt{font-size:27px}
+.dial .foot{font-size:10.5px;color:var(--dim);margin-top:-4px;min-height:14px}
+
+/* ---------- secao ---------- */
+.sec-tit{
+  font-size:12px;text-transform:uppercase;letter-spacing:1.4px;color:var(--dim);
+  margin:26px 2px 12px;font-weight:800;display:flex;align-items:center;gap:12px;
+}
+.sec-tit::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,var(--line),transparent)}
+.hidden{display:none}
+
+/* ---------- cards base ---------- */
+.card,.chart-card,.alarme-card{
+  background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  padding:16px;margin-bottom:14px;backdrop-filter:blur(12px);box-shadow:var(--shadow);
+}
+.card{background:rgba(15,24,44,.6)}
+.chart-card{padding:16px 14px 10px}
+.chart-card h3{
+  font-size:11px;text-transform:uppercase;color:var(--dim);letter-spacing:.9px;
+  margin:0 0 8px;font-weight:800;display:flex;justify-content:space-between;
+  align-items:center;gap:10px;flex-wrap:wrap;
+}
+.chart-card h3 b{color:var(--txt);font-size:12px;font-weight:600;text-transform:none;letter-spacing:0}
+.chart-box{width:100%;height:155px}
+.chart-box.tall{height:195px}
+.hist-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.hist-grid .chart-card{margin-bottom:0;padding:13px 10px 8px}
+.hist-grid .chart-box{height:128px}
+.h-ico{display:inline-flex;align-items:center;gap:6px}
+.h-ico svg{width:14px;height:14px}
+@media(max-width:600px){.hist-grid{grid-template-columns:1fr}}
+
+/* ---------- segmentos ---------- */
+.seg{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+.seg button{
+  width:auto;flex:1;min-width:58px;padding:10px 6px;font-size:12px;font-weight:700;margin-top:0;
+  background:rgba(15,23,42,.6);color:var(--dim);border:1px solid var(--line);
+  border-radius:14px;transition:.2s;
+}
+.seg button.on{background:linear-gradient(135deg,var(--azul),var(--azul2));color:#04202f;
+  border-color:transparent;box-shadow:0 8px 22px -8px rgba(56,189,248,.9)}
+
+/* ---------- resumo + cards de consumo ---------- */
+.resumo{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
+.r-item{
+  position:relative;background:var(--card2);border:1px solid var(--line);border-radius:16px;
+  padding:11px 12px;overflow:hidden;
+}
+.r-item::before{content:'';position:absolute;inset:0 auto 0 0;width:3px;border-radius:3px;
+  background:linear-gradient(180deg,var(--azul),var(--roxo));opacity:.85}
+.r-item span{display:flex;align-items:center;gap:7px;font-size:9.5px;text-transform:uppercase;
+  color:var(--dim);letter-spacing:.6px;font-weight:700}
+.r-item span svg{width:13px;height:13px}
+.r-item b{display:block;font-size:16px;color:var(--txt);margin-top:4px;font-variant-numeric:tabular-nums}
+
+/* ---------- botoes ---------- */
+button{
+  width:100%;padding:13px;border:0;border-radius:14px;font-size:14.5px;font-weight:700;
+  cursor:pointer;background:linear-gradient(135deg,var(--azul),var(--azul2));color:#04202f;
+  margin-top:10px;transition:filter .15s,transform .08s;
+}
+button:hover{filter:brightness(1.08)}
+button:active{transform:scale(.985);filter:brightness(.95)}
+button.sec{background:rgba(30,41,59,.8);color:var(--txt);border:1px solid var(--line)}
+button.warn{background:linear-gradient(135deg,#f59e0b,#d97706);color:#2b1900}
+input{
+  width:100%;padding:12px;margin:6px 0;border-radius:14px;border:1px solid var(--line);
+  background:rgba(5,9,18,.72);color:var(--txt);font-size:15px;transition:border-color .2s;
+}
+input:focus{outline:none;border-color:var(--azul)}
 label{font-size:12px;color:var(--dim)}
-.sec-tit{font-size:13px;text-transform:uppercase;letter-spacing:.6px;color:var(--dim);
-  margin:18px 0 8px 2px}
 .msg{font-size:12px;margin-top:8px;min-height:16px;color:var(--verde)}
 .msg.err{color:var(--vermelho)}
-footer{text-align:center;color:#475569;font-size:11px;margin-top:16px}
-.hidden{display:none}
-.chart-card{background:var(--card);border:1px solid var(--line);border-radius:14px;
-  padding:12px;margin-bottom:12px}
-.chart-card h3{font-size:11px;text-transform:uppercase;color:var(--dim);
-  letter-spacing:.5px;margin:0 0 8px;font-weight:600;display:flex;
-  justify-content:space-between;align-items:center}
-.chart-card h3 b{color:var(--txt);font-size:12px}
-canvas.chart{width:100%;height:120px;display:block;touch-action:pan-y}
-.seg{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
-.seg button{width:auto;flex:1;padding:8px 6px;font-size:12px;margin-top:0;
-  background:var(--card2);color:var(--dim);border:1px solid var(--line)}
-.seg button.on{background:var(--azul);color:#06283a;border-color:var(--azul)}
-.resumo{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px}
-.r-item{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:8px}
-.r-item span{display:block;font-size:10px;text-transform:uppercase;color:var(--dim);letter-spacing:.4px}
-.r-item b{display:block;font-size:15px;color:var(--txt);margin-top:3px}
-.btns-rel{display:flex;gap:8px;margin-top:10px}
-.btns-rel button{flex:1;margin:0;transition:filter .15s}
-.btns-rel button:hover{filter:brightness(1.12)}
-.btns-rel button:active{filter:brightness(.92)}
+.linha{font-size:12.5px;color:var(--dim);display:flex;justify-content:space-between;
+  gap:12px;padding:8px 0;border-bottom:1px dashed var(--line)}
+.linha:last-child{border-bottom:0}
+.linha b{color:var(--txt);font-weight:600;text-align:right;word-break:break-all}
+.btns-rel{display:flex;gap:8px;margin-top:12px;padding-bottom:6px}
+.btns-rel button{flex:1;margin:0}
 .btns-rel .btn-pdf{background:linear-gradient(135deg,#f97316,#ef4444);color:#fff}
-.btns-rel .btn-csv{background:linear-gradient(135deg,#22c55e,#0f9d58);color:#062b14}
+.btns-rel .btn-csv{background:linear-gradient(135deg,#22c55e,#0f9d58);color:#fff}
 
-/* ---- Alarme de vazao anormal / rompimento ---- */
-.alarme-card{background:var(--card);border:1px solid var(--line);border-radius:14px;
-  padding:14px;margin-bottom:12px;transition:border-color .3s,box-shadow .3s}
-.alarme-card.verde{border-color:#16a34a}
-.alarme-card.amarelo{border-color:var(--amarelo);box-shadow:0 0 18px rgba(245,158,11,.25)}
-.alarme-card.vermelho{border-color:var(--vermelho);box-shadow:0 0 22px rgba(239,68,68,.45);
-  animation:piscar-borda 1s infinite alternate}
-@keyframes piscar-borda{from{box-shadow:0 0 12px rgba(239,68,68,.25)}
-  to{box-shadow:0 0 30px rgba(239,68,68,.75)}}
-.alarme-top{display:flex;align-items:center;gap:12px}
-.luz{width:26px;height:26px;border-radius:50%;flex:0 0 26px;background:#334155;
+/* ---------- alarme ---------- */
+.alarme-card{transition:border-color .3s,box-shadow .3s}
+.alarme-card.verde{border-color:rgba(22,163,74,.55)}
+.alarme-card.amarelo{border-color:var(--amarelo);box-shadow:0 0 30px -8px rgba(245,158,11,.5)}
+.alarme-card.vermelho{border-color:var(--vermelho);animation:piscar-borda 1s infinite alternate}
+@keyframes piscar-borda{from{box-shadow:0 0 16px -8px rgba(239,68,68,.35)}
+  to{box-shadow:0 0 38px -4px rgba(239,68,68,.9)}}
+.alarme-top{display:flex;align-items:center;gap:14px}
+.luz{width:34px;height:34px;border-radius:50%;flex:0 0 34px;background:#334155;
   border:2px solid #475569;transition:.25s}
-.luz.verde{background:var(--verde);border-color:#16a34a;box-shadow:0 0 12px var(--verde)}
-.luz.amarelo{background:var(--amarelo);border-color:#d97706;box-shadow:0 0 14px var(--amarelo)}
-.luz.vermelho{background:var(--vermelho);border-color:#b91c1c;box-shadow:0 0 18px var(--vermelho);
+.luz.verde{background:var(--verde);border-color:#16a34a;box-shadow:0 0 18px var(--verde)}
+.luz.amarelo{background:var(--amarelo);border-color:#d97706;box-shadow:0 0 20px var(--amarelo)}
+.luz.vermelho{background:var(--vermelho);border-color:#b91c1c;box-shadow:0 0 24px var(--vermelho);
   animation:piscar-luz .5s infinite alternate}
-@keyframes piscar-luz{from{opacity:.45}to{opacity:1;box-shadow:0 0 26px var(--vermelho)}}
+@keyframes piscar-luz{from{opacity:.45}to{opacity:1;box-shadow:0 0 32px var(--vermelho)}}
 .alarme-txt{flex:1;min-width:0}
-.alarme-txt .rot{font-size:11px;text-transform:uppercase;color:var(--dim);letter-spacing:.5px}
-.alarme-txt .estado{font-size:16px;font-weight:700;margin-top:2px;color:var(--verde)}
+.alarme-txt .rot{font-size:10.5px;text-transform:uppercase;color:var(--dim);letter-spacing:.7px;font-weight:700}
+.alarme-txt .estado{font-size:17px;font-weight:800;margin-top:2px;color:var(--verde);letter-spacing:-.2px}
 .alarme-card.amarelo .estado{color:var(--amarelo)}
 .alarme-card.vermelho .estado{color:var(--vermelho)}
-.alarme-txt .detalhe{font-size:11px;color:var(--dim);margin-top:2px}
-.btn-som{width:44px;height:44px;flex:0 0 44px;margin:0;padding:0;border-radius:50%;
-  background:var(--card2);color:var(--txt);border:1px solid var(--line);font-size:18px}
-.alarme-info{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:12px}.alarme-info div{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:8px}.alarme-card .alarme-info span{display:block;font-size:10px;text-transform:uppercase;
-  color:var(--dim);letter-spacing:.4px}
-.alarme-card .alarme-info b{display:block;font-size:14px;color:var(--txt);margin-top:3px}
-.banner-vermelho{position:fixed;left:0;right:0;top:0;z-index:50;background:#b91c1c;color:#fff;
-  padding:10px 14px;font-weight:700;font-size:14px;text-align:center;
-  animation:piscar-banner .6s infinite alternate;box-shadow:0 4px 20px rgba(239,68,68,.6)}
+.alarme-txt .detalhe{font-size:11.5px;color:var(--dim);margin-top:4px;line-height:1.45}
+.btn-som{width:46px;height:46px;flex:0 0 46px;margin:0;padding:0;border-radius:50%;
+  background:rgba(15,23,42,.8);color:var(--txt);border:1px solid var(--line);font-size:18px}
+.alarme-info{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:13px}
+.alarme-info div{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:10px}
+.alarme-info span{display:block;font-size:9.5px;text-transform:uppercase;color:var(--dim);
+  letter-spacing:.6px;font-weight:700}
+.alarme-info b{display:block;font-size:14px;color:var(--txt);margin-top:3px}
+.banner-vermelho{
+  position:fixed;left:0;right:0;top:0;z-index:50;background:#b91c1c;color:#fff;
+  padding:11px 14px;font-weight:800;font-size:14px;text-align:center;
+  animation:piscar-banner .6s infinite alternate;box-shadow:0 4px 24px rgba(239,68,68,.7);
+}
 @keyframes piscar-banner{from{background:#b91c1c}to{background:#ef4444}}
-body.alerta-vermelho{padding-top:52px}
-body.alerta-vermelho .alarme-card{padding-top:14px}
+body.alerta-vermelho{padding-top:54px}
+
+/* ---------- footer ---------- */
+footer{text-align:center;color:#475569;font-size:11px;margin-top:24px;letter-spacing:.4px}
+footer b{color:var(--dim)}
+
+/* ---------- responsivo ---------- */
+@media(max-width:760px){
+  .dials{grid-template-columns:repeat(3,1fr);gap:9px}
+  .dial{padding:10px 6px 10px;border-radius:20px}
+  .dial .gauge{height:104px}
+  .dial .val{top:46px;font-size:21px}
+  .dial .val .txt{font-size:21px}
+  .dial .rot{font-size:9.5px;letter-spacing:.5px}
+}
+@media(max-width:480px){
+  .dials{grid-template-columns:repeat(2,1fr)}
+  .dials .dial:first-child{grid-column:span 2}
+  .dials .dial:first-child .gauge{height:130px}
+  .dials .dial:first-child .val{top:58px;font-size:26px}
+  .resumo{grid-template-columns:1fr 1fr}
+  .resumo .r-item:last-child{grid-column:span 2}
+  .alarme-info{grid-template-columns:1fr 1fr 1fr}
+  header{padding:14px 16px 10px}
+}
 </style>
 </head>
 <body>
 
 <header>
-  <h1>CONTROL_VAS<small>Hidrômetro inteligente</small></h1>
+  <div class="brand">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M12 2.5C9 6.6 5.5 10.2 5.5 14.2a6.5 6.5 0 0 0 13 0C18.5 10.2 15 6.6 12 2.5Z" fill="#fff" fill-opacity=".92"/><path d="M9.2 14.6a2.9 2.9 0 0 0 2.4 2.9" stroke="#0ea5e9" stroke-width="1.4" stroke-linecap="round" fill="none"/></svg>
+    </div>
+    <h1>CONTROL_VAS<small>Hidrômetro inteligente</small></h1>
+  </div>
   <div class="status"><span id="dot" class="dot"></span><span id="statusTxt">conectando…</span></div>
 </header>
 
-<div class="grid">
-  <div class="metric wide">
-    <div class="rot">Vazão instantânea</div>
-    <div class="val big"><span id="vazao">--</span><small>L/min</small></div>
-  </div>
+<div class="wrap">
 
-  <div class="metric">
-    <div class="rot">Total consumido</div>
-    <div class="val"><span id="total">--</span><small>L</small></div>
-  </div>
-
-  <div class="metric">
-    <div class="rot">Temperatura</div>
-    <div class="val"><span id="temp">--</span><small>°C</small></div>
-  </div>
-
-  <div class="metric">
-    <div class="rot">Umidade</div>
-    <div class="val"><span id="umid">--</span><small>%</small></div>
-  </div>
-
-  <div class="metric">
-    <div class="rot">Pressão</div>
-    <div class="val"><span id="pres">--</span><small>hPa</small></div>
-  </div>
-</div>
-
-<div class="sec-tit">Alarme de vazão anormal</div>
-<div id="alarmeCard" class="alarme-card verde">
-  <div class="alarme-top">
-    <span id="alarmeLuz" class="luz verde"></span>
-    <div class="alarme-txt">
-      <div class="rot">Monitor de tubulação</div>
-      <div class="estado" id="alarmeEstado">Verde — consumo normal</div>
-      <div class="detalhe" id="alarmeDetalhe">curva normal em aprendizado</div>
+  <div class="hero">
+    <div class="tema">
+      <div class="rot">Vazão instantânea</div>
+      <div class="num"><span class="val" id="vazao">--</span><span class="un">L/min</span></div>
+      <div class="badge">Última leitura <b id="hora">--</b></div>
     </div>
-    <button class="btn-som" id="btnSom" onclick="alternarSom()" title="Alerta sonoro">🔇</button>
+    <div class="hero-gauge" id="gVazao"></div>
   </div>
-  <div class="alarme-info">
-    <div><span>Pico normal/dia</span><b id="alPico">--</b></div>
-    <div><span>Vazão limite</span><b id="alLimite">--</b></div>
-    <div><span>Aprendizado</span><b id="alDias">0/7</b></div>
+
+  <div class="dials">
+    <div class="dial">
+      <div class="rot"><svg viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5C9 6.6 5.5 10.2 5.5 14.2a6.5 6.5 0 0 0 13 0C18.5 10.2 15 6.6 12 2.5Z"/></svg>Total consumido</div>
+      <div class="gauge" id="gTotal"></div>
+      <div class="val" id="total">--<small>L</small></div>
+      <div class="foot" id="fTotal">acumulado</div>
+    </div>
+
+    <div class="dial">
+      <div class="rot"><svg viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round"><path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0Z"/><circle cx="12" cy="17" r="1.6" fill="#f59e0b" stroke="none"/></svg>Temperatura</div>
+      <div class="gauge" id="gTemp"></div>
+      <div class="val" id="temp">--<small>°C</small></div>
+      <div class="foot" id="fTemp">--</div>
+    </div>
+
+    <div class="dial">
+      <div class="rot"><svg viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="1.8" stroke-linecap="round"><path d="M12 3.5S6 10 6 14.5a6 6 0 0 0 12 0C18 10 12 3.5 12 3.5Z"/></svg>Umidade</div>
+      <div class="gauge" id="gUmid"></div>
+      <div class="val" id="umid">--<small>%</small></div>
+      <div class="foot" id="fUmid">--</div>
+    </div>
+
+    <div class="dial">
+      <div class="rot"><svg viewBox="0 0 24 24" fill="none" stroke="#f472b6" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 12l3.6-3.6"/><circle cx="12" cy="12" r="1.5" fill="#f472b6" stroke="none"/></svg>Pressão</div>
+      <div class="gauge" id="gPres"></div>
+      <div class="val" id="pres">--<small>hPa</small></div>
+      <div class="foot" id="fPres">--</div>
+    </div>
   </div>
-  <button class="sec" id="btnReconhecerAlarme" style="display:none;margin-top:10px"
-          onclick="reconhecerAlarme()">✔ Reconhecer / atendido</button>
-</div>
-
-<div class="chart-card" id="cardCurva">
-  <h3>Curva de consumo normal <b id="lbCurva">--</b></h3>
-  <canvas class="chart" id="cCurva"></canvas>
-</div>
-
-<div class="sec-tit">Histórico</div>
-<div class="seg" id="segPeriodo">
-  <button data-min="15" onclick="setPeriodo(15)">15 min</button>
-  <button data-min="60" onclick="setPeriodo(60)">1 h</button>
-  <button data-min="360" onclick="setPeriodo(360)">6 h</button>
-  <button data-min="1440" onclick="setPeriodo(1440)">24 h</button>
-  <button data-min="0" onclick="setPeriodo(0)">Tudo</button>
-</div>
-
-<div class="chart-card">
-  <h3>Vazão instantânea <b id="lbVazao">--</b></h3>
-  <canvas class="chart" id="cVazao"></canvas>
-</div>
-<div class="chart-card">
-  <h3>Total consumido <b id="lbTotal">--</b></h3>
-  <canvas class="chart" id="cTotal"></canvas>
-</div>
-<div class="chart-card">
-  <h3>Temperatura <b id="lbTemp">--</b></h3>
-  <canvas class="chart" id="cTemp"></canvas>
-</div>
-<div class="chart-card">
-  <h3>Umidade <b id="lbUmid">--</b></h3>
-  <canvas class="chart" id="cUmid"></canvas>
-</div>
-<div class="chart-card">
-  <h3>Pressão <b id="lbPres">--</b></h3>
-  <canvas class="chart" id="cPres"></canvas>
-</div>
-
-<div class="sec-tit">Consumo de água</div>
-
-<div class="chart-card">
-  <h3>Relatório semanal <b id="lbSemana">--</b></h3>
-  <div class="resumo" id="resumoSemana">
-    <div class="r-item"><span>Total da semana</span><b id="rTotal">--</b></div>
-    <div class="r-item"><span>Média por dia</span><b id="rMedia">--</b></div>
-    <div class="r-item"><span>Maior dia</span><b id="rMaior">--</b></div>
+  <div class="sec-tit">Alarme de vazão anormal</div>
+  <div id="alarmeCard" class="alarme-card verde">
+    <div class="alarme-top">
+      <span id="alarmeLuz" class="luz verde"></span>
+      <div class="alarme-txt">
+        <div class="rot">Monitor de tubulação</div>
+        <div class="estado" id="alarmeEstado">Verde — consumo normal</div>
+        <div class="detalhe" id="alarmeDetalhe">curva normal em aprendizado</div>
+      </div>
+      <button class="btn-som" id="btnSom" onclick="alternarSom()" title="Alerta sonoro">🔇</button>
+    </div>
+    <div class="alarme-info">
+      <div><span>Pico normal/dia</span><b id="alPico">--</b></div>
+      <div><span>Vazão limite</span><b id="alLimite">--</b></div>
+      <div><span>Aprendizado</span><b id="alDias">0/7</b></div>
+    </div>
+    <button class="sec" id="btnReconhecerAlarme" style="display:none;margin-top:10px"
+            onclick="reconhecerAlarme()">✔ Reconhecer / atendido</button>
   </div>
-  <canvas class="chart" id="cSemana"></canvas>
-  <div class="btns-rel">
-    <button class="btn-pdf" onclick="baixarPdf()">📄 Baixar PDF</button>
-    <button class="btn-csv" onclick="baixarCsv()">📊 Baixar CSV</button>
+
+  <div class="chart-card" id="cardCurva">
+    <h3>Curva de consumo normal <b id="lbCurva">--</b></h3>
+    <div class="chart-box tall" id="gCurva"></div>
   </div>
-</div>
 
-<div class="chart-card">
-  <h3>Horário de pico <b id="lbPico">--</b></h3>
-  <canvas class="chart" id="cPico"></canvas>
-</div>
+  <div class="sec-tit">Histórico</div>
+  <div class="seg" id="segPeriodo">
+    <button data-min="15" onclick="setPeriodo(15)">15 min</button>
+    <button data-min="60" onclick="setPeriodo(60)">1 h</button>
+    <button data-min="360" onclick="setPeriodo(360)">6 h</button>
+    <button data-min="1440" onclick="setPeriodo(1440)">24 h</button>
+    <button data-min="0" onclick="setPeriodo(0)">Tudo</button>
+  </div>
 
-<div class="sec-tit">Dispositivo</div>
-<div class="card">
-  <div class="linha"><span>Última atualização</span><b id="hora">--</b></div>
-  <div class="linha"><span>Sinal (RSSI)</span><b id="rssi">--</b></div>
-  <div class="linha"><span>IP do ESP</span><b id="ip">--</b></div>
-  <div class="linha"><span>Tópico</span><b id="topico">--</b></div>
-  <div class="linha"><span>Broker</span><b id="broker">--</b></div>
-</div>
+  <div class="hist-grid">
+    <div class="chart-card">
+      <h3><span class="h-ico"><svg viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="1.8" stroke-linecap="round"><path d="M12 2.5C9 6.6 5.5 10.2 5.5 14.2a6.5 6.5 0 0 0 13 0C18.5 10.2 15 6.6 12 2.5Z"/></svg>Total consumido</span><b id="lbTotal">--</b></h3>
+      <div class="chart-box" id="hTotal"></div>
+    </div>
+    <div class="chart-card">
+      <h3><span class="h-ico"><svg viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round"><path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0Z"/><circle cx="12" cy="17" r="1.5" fill="#f59e0b" stroke="none"/></svg>Temperatura</span><b id="lbTemp">--</b></h3>
+      <div class="chart-box" id="hTemp"></div>
+    </div>
+    <div class="chart-card">
+      <h3><span class="h-ico"><svg viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="1.8" stroke-linecap="round"><path d="M12 3.5S6 10 6 14.5a6 6 0 0 0 12 0C18 10 12 3.5 12 3.5Z"/></svg>Umidade</span><b id="lbUmid">--</b></h3>
+      <div class="chart-box" id="hUmid"></div>
+    </div>
+    <div class="chart-card">
+      <h3><span class="h-ico"><svg viewBox="0 0 24 24" fill="none" stroke="#f472b6" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 12l3.6-3.6"/><circle cx="12" cy="12" r="1.5" fill="#f472b6" stroke="none"/></svg>Pressão</span><b id="lbPres">--</b></h3>
+      <div class="chart-box" id="hPres"></div>
+    </div>
+  </div>
 
-<div class="sec-tit">Controle</div>
-<div class="card">
-  <button class="warn" onclick="comando('reset')">Reconectar MQTT do ESP</button>
-  <div style="height:6px"></div>
-  <label>Trocar rede WiFi do ESP (2.4 GHz)</label>
-  <input id="wifiSsid" placeholder="Nome da rede (SSID)">
-  <input id="wifiPass" type="password" placeholder="Senha">
-  <button class="sec" onclick="trocarWifi()">Enviar nova rede</button>
-  <div id="msg" class="msg"></div>
-</div>
+  <div class="sec-tit">Consumo de água</div>
 
-<footer>CONTROL_VAS · app web (PWA)</footer>
+  <div class="chart-card">
+    <h3>Relatório semanal <b id="lbSemana">--</b></h3>
+    <div class="resumo" id="resumoSemana">
+      <div class="r-item"><span><svg viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round"><path d="M12 2.5C9 6.6 5.5 10.2 5.5 14.2a6.5 6.5 0 0 0 13 0C18.5 10.2 15 6.6 12 2.5Z"/></svg>Total da semana</span><b id="rTotal">--</b></div>
+      <div class="r-item"><span><svg viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="1.8" stroke-linecap="round"><path d="M4 18V9m6 9V5m6 13v-6m4 6V8"/></svg>Média por dia</span><b id="rMedia">--</b></div>
+      <div class="r-item"><span><svg viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round"><path d="M12 3l2.6 5.6 6.1.7-4.6 4.1 1.3 6L12 16.5 6.6 19.4l1.3-6L3.3 9.3l6.1-.7L12 3Z"/></svg>Maior dia</span><b id="rMaior">--</b></div>
+    </div>
+    <div class="chart-box" id="gSemana"></div>
+    <div class="btns-rel">
+      <button class="btn-pdf" onclick="baixarPdf()">📄 Baixar PDF</button>
+      <button class="btn-csv" onclick="baixarCsv()">📊 Baixar CSV</button>
+    </div>
+  </div>
+
+  <div class="chart-card">
+    <h3>Horário de pico <b id="lbPico">--</b></h3>
+    <div class="chart-box" id="gPico"></div>
+  </div>
+
+  <div class="sec-tit">Dispositivo</div>
+  <div class="card">
+    <div class="linha"><span>Última atualização</span><b id="horaEsp">--</b></div>
+    <div class="linha"><span>Sinal (RSSI)</span><b id="rssi">--</b></div>
+    <div class="linha"><span>IP do ESP</span><b id="ip">--</b></div>
+    <div class="linha"><span>Tópico</span><b id="topico">--</b></div>
+    <div class="linha"><span>Broker</span><b id="broker">--</b></div>
+  </div>
+
+  <div class="sec-tit">Controle</div>
+  <div class="card">
+    <button class="warn" onclick="comando('reset')">Reconectar MQTT do ESP</button>
+    <div style="height:8px"></div>
+    <label>Trocar rede WiFi do ESP (2.4 GHz)</label>
+    <input id="wifiSsid" placeholder="Nome da rede (SSID)">
+    <input id="wifiPass" type="password" placeholder="Senha">
+    <button class="sec" onclick="trocarWifi()">Enviar nova rede</button>
+    <div id="msg" class="msg"></div>
+  </div>
+
+  <footer><b>CONTROL_VAS</b> · app web (PWA) · hidrômetro inteligente</footer>
+</div>
 
 <script>
 const $ = (id) => document.getElementById(id);
 
-// ============================================================
-//  Metricas atuais
-// ============================================================
-async function atualizar() {
+/* ============================================================
+   ECharts — tema escuro + helpers
+   ============================================================ */
+const ECHARTS_TEMA = {
+  backgroundColor: 'transparent',
+  textStyle: { color: '#8b9bb4', fontFamily: 'system-ui,-apple-system,Segoe UI,Roboto,sans-serif' },
+};
+const charts = {};
+function getChart (id) {
+  if (!charts[id]) charts[id] = echarts.init($(id), ECHARTS_TEMA, { renderer: 'canvas' });
+  return charts[id];
+}
+function redimensionarCharts () { Object.values(charts).forEach(c => c.resize()); }
+window.addEventListener('resize', redimensionarCharts);
+
+const eixoTempo = () => ({
+  type: 'time',
+  axisLine: { lineStyle: { color: 'rgba(148,163,184,.2)' } },
+  axisTick: { show: false },
+  axisLabel: { color: '#64748b', fontSize: 10, hideOverlap: true },
+  splitLine: { show: false },
+  axisPointer: { label: { backgroundColor: '#1e293b' } }
+});
+const eixoCategoria = (dados) => ({
+  type: 'category',
+  data: dados,
+  axisLine: { lineStyle: { color: 'rgba(148,163,184,.2)' } },
+  axisTick: { show: false },
+  axisLabel: { color: '#64748b', fontSize: 10, interval: 0, hideOverlap: true }
+});
+const eixoValor = (casas) => ({
+  type: 'value',
+  axisLine: { show: false },
+  axisTick: { show: false },
+  axisLabel: { color: '#64748b', fontSize: 10, formatter: v => Number(v).toFixed(casas) },
+  splitLine: { lineStyle: { color: 'rgba(148,163,184,.10)', type: 'dashed' } }
+});
+const tooltipPadrao = (casas, unidade) => ({
+  trigger: 'axis',
+  backgroundColor: 'rgba(15,23,42,.94)',
+  borderColor: 'rgba(56,189,248,.35)',
+  borderWidth: 1,
+  padding: [8, 12],
+  textStyle: { color: '#e8eefb', fontSize: 12 },
+  axisPointer: { type: 'line', lineStyle: { color: 'rgba(56,189,248,.35)', dashed: true } },
+  valueFormatter: v => (v === null || v === undefined || isNaN(v))
+    ? '--' : Number(v).toFixed(casas) + ' ' + unidade
+});
+const areaGradiente = (cor) => new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+  { offset: 0, color: cor + '55' },
+  { offset: 0.85, color: cor + '08' },
+  { offset: 1, color: cor + '00' }
+]);
+const gradBarra = (topo, base) => new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+  { offset: 0, color: topo },
+  { offset: 1, color: base }
+]);
+const semDados = {
+  title: {
+    text: 'sem dados suficientes',
+    left: 'center', top: 'middle',
+    textStyle: { color: '#475569', fontSize: 12, fontWeight: 400 }
+  }
+};
+
+/* ============================================================
+   Metricas atuais
+   ============================================================ */
+/* ============================================================
+   Gauges redondos — instrumentos de medicao (ECharts gauge)
+   ============================================================ */
+const GAUGE_DEFS = {
+  total: { id: 'gTotal', cor: '#22c55e', cor2: '#34d399', min: 0, max: 1000,  unidade: 'L',   casas: 1 },
+  temp:  { id: 'gTemp',  cor: '#f59e0b', cor2: '#fbbf24', min: 0, max: 50,    unidade: '°C',  casas: 1 },
+  umid:  { id: 'gUmid',  cor: '#a78bfa', cor2: '#c4b5fd', min: 0, max: 100,   unidade: '%',   casas: 0 },
+  pres:  { id: 'gPres',  cor: '#f472b6', cor2: '#f9a8d4', min: 900, max: 1100, unidade: 'hPa', casas: 0 },
+};
+
+function desenharGauge (chave, valor) {
+  const def = GAUGE_DEFS[chave];
+  const chart = getChart(def.id);
+  const v = (valor === null || valor === undefined || isNaN(valor)) ? null : Number(valor);
+  const pct = v === null ? 0 : Math.max(0, Math.min(100, ((v - def.min) / (def.max - def.min)) * 100));
+
+  chart.setOption({
+    animationDuration: 700,
+    animationEasing: 'cubicOut',
+    series: [{
+      type: 'gauge',
+      radius: '96%',
+      center: ['50%', '56%'],
+      startAngle: 205,
+      endAngle: -25,
+      min: def.min,
+      max: def.max,
+      progress: {
+        show: true, width: 11, roundCap: true,
+        itemStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+            { offset: 0, color: def.cor2 }, { offset: 1, color: def.cor },
+          ]),
+          shadowColor: def.cor + 'aa', shadowBlur: 12,
+        },
+      },
+      pointer: { show: false },
+      axisLine: { lineStyle: { width: 11, color: [[1, 'rgba(148,163,184,.16)']] } },
+      axisTick: { show: false },
+      splitLine: { show: false },
+      axisLabel: { show: false },
+      detail: {
+        valueAnimation: true,
+        offsetCenter: ['0%', '0%'],
+        formatter: () => (v === null ? '--' : ''),
+        color: 'transparent', fontSize: 1,
+      },
+      data: [{ value: v === null ? def.min : v }],
+      title: { show: false },
+    }],
+  }, true);
+}
+
+function atualizarGauges (d) {
+  const t = d.total_l, tc = d.temp_c, u = d.umid_pct, p = d.pres_hpa;
+  desenharGauge('total', t);
+  desenharGauge('temp', tc);
+  desenharGauge('umid', u);
+  desenharGauge('pres', p);
+
+  // escalas dinamicas para o total (evita gauge sempre vazio quando o acumulado cresce)
+  if (t !== null && t !== undefined) {
+    const maxTotal = Math.max(1000, Math.ceil(Number(t) * 1.5 / 100) * 100);
+    if (maxTotal !== GAUGE_DEFS.total.max) {
+      GAUGE_DEFS.total.max = maxTotal;
+      desenharGauge('total', t);
+    }
+  }
+
+  const faixa = (v, lo, mid, hi, txt) => {
+    if (v === null || v === undefined) return '--';
+    const n = Number(v);
+    return txt + (n <= lo ? 'baixo' : n >= hi ? 'alto' : 'normal');
+  };
+  $('fTemp').textContent = faixa(tc, 10, 25, 35, '');
+  $('fUmid').textContent = faixa(u, 30, 60, 80, '');
+  $('fPres').textContent = faixa(p, 980, 1010, 1030, '');
+  $('fTotal').textContent = t !== null && t !== undefined ? 'acumulado' : '--';
+}
+
+/* ============================================================
+   Estado ao vivo
+   ============================================================ */
+async function atualizar () {
   try {
     const r = await fetch('/api/estado', { cache: 'no-store' });
     const e = await r.json();
@@ -256,36 +558,39 @@ async function atualizar() {
     const num = (v, casas = 2) => (v === undefined || v === null) ? '--' : Number(v).toFixed(casas);
 
     $('vazao').textContent = num(d.vazao_lpm);
-    $('total').textContent = num(d.total_l, 2);
-    $('temp').textContent  = num(d.temp_c, 1);
-    $('umid').textContent  = num(d.umid_pct, 1);
-    $('pres').textContent  = num(d.pres_hpa, 1);
+    $('total').innerHTML = num(d.total_l, 2) + '<small>L</small>';
+    $('temp').innerHTML  = num(d.temp_c, 1) + '<small>°C</small>';
+    $('umid').innerHTML  = num(d.umid_pct, 1) + '<small>%</small>';
+    $('pres').innerHTML  = num(d.pres_hpa, 1) + '<small>hPa</small>';
 
-    $('hora').textContent = e.ultimaMensagem
-      ? new Date(e.ultimaMensagem).toLocaleString('pt-BR')
-      : '--';
+    // gauges redondos (instrumentos) — alimentados pelas metricas ao vivo
+    atualizarGauges(d);
+
+    if (e.ultimaMensagem) {
+      $('hora').textContent = new Date(e.ultimaMensagem).toLocaleTimeString('pt-BR');
+      $('horaEsp').textContent = new Date(e.ultimaMensagem).toLocaleString('pt-BR') +
+        (e.dados && e.dados.hora ? '  (relógio ESP ' + e.dados.hora + ')' : '');
+    } else {
+      $('hora').textContent = '--';
+      $('horaEsp').textContent = '--';
+    }
     $('rssi').textContent = d.rssi !== undefined ? d.rssi + ' dBm' : '--';
     $('ip').textContent   = d.ip || '--';
     $('topico').textContent = e.topic || '--';
     $('broker').textContent = e.broker || '--';
-
-    if (e.dados && e.dados.hora) {
-      $('hora').textContent = new Date(e.ultimaMensagem).toLocaleString('pt-BR') +
-        '  (relógio ESP ' + e.dados.hora + ')';
-    }
   } catch (err) {
     $('dot').className = 'dot';
     $('statusTxt').textContent = 'servidor fora';
   }
 }
 
-// ============================================================
-//  Graficos de historico (canvas puro, sem libs)
-// ============================================================
-let periodoMin = 60;   // minutos (0 = tudo)
+/* ============================================================
+   Graficos de historico (ECharts — linha suavizada + area)
+   ============================================================ */
+let periodoMin = 60;
 let ultimoHist = [];
 
-function setPeriodo(min) {
+function setPeriodo (min) {
   periodoMin = min;
   document.querySelectorAll('#segPeriodo button').forEach(b => {
     b.className = Number(b.dataset.min) === min ? 'on' : '';
@@ -293,85 +598,86 @@ function setPeriodo(min) {
   carregarHistorico();
 }
 
-function formatarHora(ms) {
-  const d = new Date(ms);
-  if (periodoMin > 0 && periodoMin <= 60) {
-    return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  }
-  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' +
-         d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-}
+function renderGraficoLinha (idChart, labelEl, pontos, campo, cor, casas, unidade) {
+  const dados = pontos
+    .map(p => [p.t, p[campo]])
+    .filter(([, v]) => v !== null && v !== undefined && !isNaN(v));
 
-function desenharGrafico(canvas, pontos, campo, cor, casas, unidade, labelEl) {
-  const ctx = canvas.getContext('2d');
-  const dpr = window.devicePixelRatio || 1;
-  const W = canvas.clientWidth, H = canvas.clientHeight;
-  canvas.width = W * dpr; canvas.height = H * dpr;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, W, H);
-
-  const vals = pontos.map(p => p[campo]).filter(v => v !== null && v !== undefined && !isNaN(v));
+  const vals = dados.map(([, v]) => v);
   if (labelEl) {
     const ultimo = vals[vals.length - 1];
-    labelEl.textContent = (ultimo === undefined) ? '--' : Number(ultimo).toFixed(casas) + ' ' + unidade;
-  }
-  if (vals.length < 2) {
-    ctx.fillStyle = '#475569'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('sem dados suficientes', W / 2, H / 2);
-    return;
+    labelEl.textContent = (ultimo === undefined)
+      ? '--' : Number(ultimo).toFixed(casas) + ' ' + unidade;
   }
 
-  const padL = 40, padR = 6, padT = 6, padB = 18;
-  const gw = W - padL - padR, gh = H - padT - padB;
-  let vmin = Math.min(...vals), vmax = Math.max(...vals);
-  if (vmin === vmax) { vmin -= 1; vmax += 1; }
-  const span = vmax - vmin; vmin -= span * 0.08; vmax += span * 0.08;
+  const chart = getChart(idChart);
+  chart.clear();
+  if (dados.length < 2) { chart.setOption(semDados); return; }
 
-  const t0 = pontos[0].t, t1 = pontos[pontos.length - 1].t;
-  const X = t => padL + (t1 === t0 ? 0 : (t - t0) / (t1 - t0)) * gw;
-  const Y = v => padT + gh - ((v - vmin) / (vmax - vmin)) * gh;
-
-  // grade
-  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
-  ctx.fillStyle = '#64748b'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
-  for (let i = 0; i <= 3; i++) {
-    const v = vmin + (vmax - vmin) * i / 3;
-    const y = Y(v);
-    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
-    ctx.fillText(v.toFixed(casas), padL - 4, y + 3);
-  }
-
-  // linha
-  ctx.beginPath();
-  let started = false;
-  for (const p of pontos) {
-    const v = p[campo];
-    if (v === null || v === undefined || isNaN(v)) { started = false; continue; }
-    const x = X(p.t), y = Y(v);
-    if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
-  }
-  ctx.strokeStyle = cor; ctx.lineWidth = 1.6; ctx.lineJoin = 'round'; ctx.stroke();
-
-  // area
-  ctx.lineTo(X(t1), padT + gh); ctx.lineTo(X(t0), padT + gh); ctx.closePath();
-  ctx.fillStyle = cor + '22'; ctx.fill();
-
-  // eixo X
-  ctx.fillStyle = '#64748b'; ctx.font = '10px sans-serif';
-  ctx.textAlign = 'left';  ctx.fillText(formatarHora(t0), padL, H - 4);
-  ctx.textAlign = 'right'; ctx.fillText(formatarHora(t1), W - padR, H - 4);
+  chart.setOption({
+    animationDuration: 500,
+    animationEasing: 'cubicOut',
+    grid: { left: 44, right: 14, top: 14, bottom: 24 },
+    tooltip: tooltipPadrao(casas, unidade),
+    xAxis: eixoTempo(),
+    yAxis: eixoValor(casas),
+    series: [{
+      type: 'line',
+      data: dados,
+      smooth: 0.35,
+      showSymbol: false,
+      symbolSize: 7,
+      connectNulls: false,
+      lineStyle: { color: cor, width: 2.2, shadowColor: cor + '66', shadowBlur: 10 },
+      itemStyle: { color: cor, borderColor: '#0b1224', borderWidth: 2 },
+      areaStyle: { color: areaGradiente(cor) },
+      emphasis: { focus: 'series' }
+    }]
+  }, true);
 }
 
-function renderGraficos(pontos) {
+function renderGraficos (pontos) {
   ultimoHist = pontos;
-  desenharGrafico($('cVazao'), pontos, 'vazao', '#38bdf8', 2, 'L/min', $('lbVazao'));
-  desenharGrafico($('cTotal'), pontos, 'total', '#22c55e', 1, 'L', $('lbTotal'));
-  desenharGrafico($('cTemp'),  pontos, 'temp',  '#f59e0b', 1, '°C', $('lbTemp'));
-  desenharGrafico($('cUmid'),  pontos, 'umid',  '#a78bfa', 1, '%', $('lbUmid'));
-  desenharGrafico($('cPres'),  pontos, 'pres',  '#f472b6', 1, 'hPa', $('lbPres'));
+  renderGraficoLinha('hTotal', $('lbTotal'), pontos, 'total', '#22c55e', 1, 'L');
+  renderGraficoLinha('hTemp',  $('lbTemp'),  pontos, 'temp',  '#f59e0b', 1, '°C');
+  renderGraficoLinha('hUmid',  $('lbUmid'),  pontos, 'umid',  '#a78bfa', 1, '%');
+  renderGraficoLinha('hPres',  $('lbPres'),  pontos, 'pres',  '#f472b6', 1, 'hPa');
+  renderHistoricoRapido(pontos);
 }
 
-async function carregarHistorico() {
+/* gauge redondo no hero (vazao) — o mesmo componente dos instrumentos */
+function renderHistoricoRapido (pontos) {
+  const chart = getChart('gVazao');
+  const dados = (pontos || []).map(p => [p.t, p.vazao])
+    .filter(([, v]) => v !== null && v !== undefined && !isNaN(v));
+  const ultimo = dados.length ? Number(dados[dados.length - 1][1]) : null;
+  chart.clear();
+  chart.setOption({
+    animationDuration: 700,
+    animationEasing: 'cubicOut',
+    series: [{
+      type: 'gauge', radius: '100%', center: ['50%', '52%'], startAngle: 210, endAngle: -30,
+      min: 0, max: 20,
+      progress: {
+        show: true, width: 13, roundCap: true,
+        itemStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+            { offset: 0, color: '#34d399' }, { offset: 1, color: '#22c55e' },
+          ]),
+          shadowColor: 'rgba(34,197,94,.8)', shadowBlur: 16,
+        },
+      },
+      pointer: { show: false },
+      axisLine: { lineStyle: { width: 13, color: [[1, 'rgba(148,163,184,.16)']] } },
+      axisTick: { show: false }, splitLine: { show: false }, axisLabel: { show: false },
+      detail: { show: false },
+      data: [{ value: ultimo === null ? 0 : Math.min(20, ultimo) }],
+      title: { show: false },
+    }],
+  }, true);
+}
+
+async function carregarHistorico () {
   try {
     const r = await fetch('/api/historico?min=' + periodoMin, { cache: 'no-store' });
     const j = await r.json();
@@ -379,57 +685,10 @@ async function carregarHistorico() {
   } catch (e) { /* silencioso */ }
 }
 
-window.addEventListener('resize', () => renderGraficos(ultimoHist));
-
-// ============================================================
-//  Consumo: relatorio semanal + horario de pico (barras)
-// ============================================================
-function desenharBarras(canvas, rotulos, valores, cor, destaqueIdx, formatoX) {
-  const ctx = canvas.getContext('2d');
-  const dpr = window.devicePixelRatio || 1;
-  const W = canvas.clientWidth, H = canvas.clientHeight;
-  canvas.width = W * dpr; canvas.height = H * dpr;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, W, H);
-
-  const padL = 38, padR = 6, padT = 8, padB = 18;
-  const gw = W - padL - padR, gh = H - padT - padB;
-  const max = Math.max(...valores, 0.0001);
-
-  // grade + eixo Y
-  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
-  ctx.fillStyle = '#64748b'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
-  for (let i = 0; i <= 2; i++) {
-    const v = max * i / 2;
-    const y = padT + gh - (i / 2) * gh;
-    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
-    ctx.fillText(v.toFixed(v < 10 ? 1 : 0), padL - 4, y + 3);
-  }
-
-  const n = valores.length;
-  const bw = gw / n;
-  const bar = Math.max(2, bw * 0.62);
-  for (let i = 0; i < n; i++) {
-    const v = valores[i];
-    const h = (v / max) * gh;
-    const x = padL + i * bw + (bw - bar) / 2;
-    const y = padT + gh - h;
-    ctx.fillStyle = (i === destaqueIdx) ? cor : cor + '66';
-    if (h > 0) {
-      ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(x, y, bar, h, 3) : ctx.rect(x, y, bar, h);
-      ctx.fill();
-    }
-    // rotulo X (so alguns p/ nao lotar)
-    const saltar = n > 12 ? 4 : 1;
-    if (i % saltar === 0) {
-      ctx.fillStyle = '#64748b'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(formatoX ? formatoX(rotulos[i]) : rotulos[i], x + bar / 2, H - 4);
-    }
-  }
-}
-
-async function carregarSemana() {
+/* ============================================================
+   Relatorio semanal + horario de pico (ECharts — barras)
+   ============================================================ */
+async function carregarSemana () {
   try {
     const j = await (await fetch('/api/relatorio/semanal', { cache: 'no-store' })).json();
     if (!j.ok) return;
@@ -439,116 +698,77 @@ async function carregarSemana() {
     $('rMedia').textContent = fmt(j.mediaDia);
     $('rMaior').textContent = j.maiorDia && j.maiorDia.litros > 0
       ? j.maiorDia.diaSemana + ' (' + fmt(j.maiorDia.litros) + ')' : '--';
-    const vals = j.dias.map(d => d.litros);
-    const idx = vals.indexOf(Math.max(...vals));
-    desenharBarras($('cSemana'), j.dias.map(d => d.diaSemana), vals, '#22c55e',
-                   vals[idx] > 0 ? idx : -1);
+
+    const vals = j.dias.map(d => Number(d.litros) || 0);
+    const maxIdx = vals.indexOf(Math.max(...vals));
+
+    const chart = getChart('gSemana');
+    chart.clear();
+    chart.setOption({
+      animationDuration: 600,
+      grid: { left: 44, right: 14, top: 16, bottom: 26 },
+      tooltip: tooltipPadrao(1, 'L'),
+      xAxis: eixoCategoria(j.dias.map(d => d.diaSemana)),
+      yAxis: eixoValor(0),
+      series: [{
+        type: 'bar',
+        barWidth: '52%',
+        data: j.dias.map((d, i) => ({
+          value: Number(d.litros) || 0,
+          itemStyle: {
+            color: i === maxIdx && maxIdx >= 0
+              ? gradBarra('#4ade80', '#15803d')
+              : gradBarra('#22c55e', '#14532d'),
+            borderRadius: [7, 7, 0, 0]
+          }
+        })),
+        emphasis: { itemStyle: { shadowBlur: 18, shadowColor: 'rgba(34,197,94,.6)' } }
+      }]
+    }, true);
   } catch (e) { /* silencioso */ }
 }
 
-// ---------- Exportar: PDF (impressao do navegador) e CSV ----------
-async function baixarCsv() {
-  const j = await (await fetch('/api/relatorio/semanal', { cache: 'no-store' })).json();
-  window.location.href = '/api/relatorio/csv' + (j.ok ? ('?semana=' + j.inicio) : '');
-}
-
-function barraHtml(litros, max, cor) {
-  const pct = max > 0 ? Math.round((litros / max) * 100) : 0;
-  return '<div class="bar"><div class="fill" style="width:' + pct + '%;background:' + cor + '"></div></div>';
-}
-
-async function baixarPdf() {
-  const j = await (await fetch('/api/relatorio/semanal', { cache: 'no-store' })).json();
-  const url = '/api/relatorio/completo' + (j.ok ? ('?semana=' + j.inicio) : '');
-  const r = await (await fetch(url, { cache: 'no-store' })).json();
-  if (!r.ok) return;
-
-  const fmt = (v) => Number(v).toFixed(2).replace('.', ',') + ' L';
-  const maxDia = Math.max(...r.dias.map(d => d.litros), 0.0001);
-  const maxHora = Math.max(...r.horas.map(h => h.litros), 0.0001);
-  const gerado = new Date(r.geradoEm).toLocaleString('pt-BR');
-
-  let html = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">' +
-    '<title>Relatorio semanal de consumo de agua</title><style>' +
-    'body{font-family:Arial,Helvetica,sans-serif;color:#111;margin:28px;font-size:12px}' +
-    'h1{font-size:20px;margin:0 0 2px}h2{font-size:13px;margin:22px 0 8px;border-bottom:2px solid #333;padding-bottom:3px}' +
-    '.sub{color:#555;font-size:11px;margin-bottom:16px}' +
-    '.cards{display:flex;gap:10px;margin:10px 0 6px}' +
-    '.card{flex:1;border:1px solid #999;border-radius:6px;padding:8px 10px}' +
-    '.card span{display:block;font-size:9px;text-transform:uppercase;color:#555;letter-spacing:.5px}' +
-    '.card b{font-size:15px}' +
-    'table{width:100%;border-collapse:collapse;margin-top:4px}' +
-    'th,td{border:1px solid #bbb;padding:4px 7px;text-align:left}' +
-    'th{background:#eee;font-size:10px;text-transform:uppercase}' +
-    'td.n{text-align:right}' +
-    '.bar{background:#e5e5e5;height:12px;border-radius:3px;overflow:hidden}' +
-    '.fill{height:100%;border-radius:3px}' +
-    '.row{display:flex;align-items:center;gap:8px;margin:3px 0}' +
-    '.row .lb{width:44px;font-size:11px}' +
-    '.row .bar{flex:1}' +
-    '.row .val{width:72px;text-align:right;font-size:11px}' +
-    '.foot{margin-top:26px;color:#666;font-size:9px}' +
-    '@page{margin:14mm}' +
-    '</style></head><body>';
-
-  html += '<h1>Relatório semanal de consumo de água</h1>';
-  html += '<div class="sub">Período: <b>' + r.inicio + '</b> a <b>' + r.fim + '</b> &nbsp;·&nbsp; CONTROL_VAS · Gerado em ' + gerado + '</div>';
-
-  html += '<div class="cards">' +
-    '<div class="card"><span>Total da semana</span><b>' + fmt(r.total) + '</b></div>' +
-    '<div class="card"><span>Média por dia</span><b>' + fmt(r.mediaDia) + '</b></div>' +
-    '<div class="card"><span>Maior dia</span><b>' + (r.maiorDia && r.maiorDia.litros > 0 ? r.maiorDia.diaSemana + ' · ' + fmt(r.maiorDia.litros) : '--') + '</b></div>' +
-    '<div class="card"><span>Horário de pico</span><b>' + (r.picoHora === null ? 'sem dados' : String(r.picoHora).padStart(2, '0') + 'h · ' + fmt(r.picoLitros)) + '</b></div>' +
-    '</div>';
-
-  html += '<h2>Consumo por dia</h2><table><tr><th>Dia</th><th>Dia da semana</th><th>Litros</th><th>Gráfico</th></tr>';
-  for (const d of r.dias) {
-    html += '<tr><td>' + d.dia + '</td><td>' + d.diaSemana + '</td><td class="n">' + fmt(d.litros) + '</td><td>' +
-      barraHtml(d.litros, maxDia, '#16a34a') + '</td></tr>';
-  }
-  html += '<tr><th>TOTAL</th><th></th><th class="n">' + fmt(r.total) + '</th><th></th></tr></table>';
-
-  html += '<h2>Horário de pico — consumo por hora do dia (soma da semana)</h2>';
-  for (const h of r.horas) {
-    const pico = r.picoHora !== null && h.hora === r.picoHora;
-    html += '<div class="row"><div class="lb">' + String(h.hora).padStart(2, '0') + 'h</div>' +
-      barraHtml(h.litros, maxHora, pico ? '#0369a1' : '#60a5fa') +
-      '<div class="val">' + (h.litros > 0 ? fmt(h.litros) : '—') + '</div></div>';
-  }
-
-  html += '<div class="foot">Relatório gerado automaticamente pelo CONTROL_VAS — hidrômetro inteligente. ' +
-    'Use "Salvar como PDF" (ou "Imprimir") na janela que abrir.</div>';
-  html += '</body></html>';
-
-  const w = window.open('', '_blank');
-  if (!w) { alert('Permita pop-ups para gerar o PDF.'); return; }
-  w.document.write(html);
-  w.document.close();
-  w.focus();
-  setTimeout(() => { w.print(); }, 400);
-}
-
-async function carregarPico() {
+async function carregarPico () {
   try {
     const j = await (await fetch('/api/consumo/horas?dias=7', { cache: 'no-store' })).json();
     if (!j.ok) return;
     $('lbPico').textContent = (j.picoHora === null)
       ? 'sem dados'
       : String(j.picoHora).padStart(2, '0') + 'h (' + Number(j.picoLitros).toFixed(1) + ' L)';
-    const vals = j.horas.map(h => h.litros);
-    desenharBarras($('cPico'), j.horas.map(h => String(h.hora).padStart(2, '0') + 'h'),
-                   vals, '#38bdf8', j.picoHora === null ? -1 : j.picoHora,
-                   (r) => r);
+
+    const chart = getChart('gPico');
+    chart.clear();
+    chart.setOption({
+      animationDuration: 600,
+      grid: { left: 44, right: 14, top: 16, bottom: 26 },
+      tooltip: tooltipPadrao(1, 'L'),
+      xAxis: eixoCategoria(j.horas.map(h => String(h.hora).padStart(2, '0') + 'h')),
+      yAxis: eixoValor(0),
+      series: [{
+        type: 'bar',
+        barWidth: '62%',
+        data: j.horas.map(h => ({
+          value: Number(h.litros) || 0,
+          itemStyle: {
+            color: (j.picoHora !== null && h.hora === j.picoHora)
+              ? gradBarra('#7dd3fc', '#0284c7')
+              : gradBarra('#38bdf8', '#0c4a6e'),
+            borderRadius: [5, 5, 0, 0]
+          }
+        })),
+        emphasis: { itemStyle: { shadowBlur: 16, shadowColor: 'rgba(56,189,248,.65)' } }
+      }]
+    }, true);
   } catch (e) { /* silencioso */ }
 }
 
 setInterval(carregarSemana, 60000);
 setInterval(carregarPico, 60000);
 
-// ============================================================
-//  Comandos
-// ============================================================
-async function comando(comando) {
+/* ============================================================
+   Comandos
+   ============================================================ */
+async function comando (comando) {
   $('msg').textContent = '';
   $('msg').className = 'msg';
   const r = await fetch('/api/comando', {
@@ -565,7 +785,7 @@ async function comando(comando) {
   }
 }
 
-async function trocarWifi() {
+async function trocarWifi () {
   const ssid = $('wifiSsid').value.trim();
   const pass = $('wifiPass').value;
   if (!ssid || !pass) {
@@ -591,15 +811,15 @@ async function trocarWifi() {
   }
 }
 
-// ============================================================
-//  Alarme de vazao anormal / provavel rompimento
-// ============================================================
+/* ============================================================
+   Alarme de vazao anormal / provavel rompimento
+   ============================================================ */
 let alarmeAtual = null;
 let somLigado = true;
 let audioCtx = null;
 let beepTimer = null;
 
-function alternarSom() {
+function alternarSom () {
   somLigado = !somLigado;
   $('btnSom').textContent = somLigado ? '🔊' : '🔇';
   if (somLigado && alarmeAtual && alarmeAtual.nivel === 'vermelho') {
@@ -610,7 +830,7 @@ function alternarSom() {
 }
 
 // Bipe sintetizado (WebAudio) - nao depende de arquivo de som
-function beep(freq, dur, volume, tipo) {
+function beep (freq, dur, volume, tipo) {
   try {
     if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === 'suspended') audioCtx.resume();
@@ -625,10 +845,9 @@ function beep(freq, dur, volume, tipo) {
   } catch (e) { /* audio bloqueado */ }
 }
 
-function tocarAlarme(ligar) {
+function tocarAlarme (ligar) {
   if (beepTimer) { clearInterval(beepTimer); beepTimer = null; }
   if (!ligar) return;
-  // sireninha repetida enquanto o nivel for vermelho
   beep(880, 0.22, 0.16, 'square');
   setTimeout(() => { if (somLigado && alarmeAtual && alarmeAtual.nivel === 'vermelho') beep(660, 0.22, 0.16, 'square'); }, 260);
   beepTimer = setInterval(() => {
@@ -638,7 +857,7 @@ function tocarAlarme(ligar) {
   }, 1200);
 }
 
-function fmtDur(ms) {
+function fmtDur (ms) {
   if (!ms || ms < 0) return '--';
   const min = Math.floor(ms / 60000);
   if (min < 60) return min + ' min';
@@ -646,7 +865,7 @@ function fmtDur(ms) {
   return h + 'h ' + (m < 10 ? '0' : '') + m + 'min';
 }
 
-function bannerVermelho(mostrar) {
+function bannerVermelho (mostrar) {
   let b = document.getElementById('bannerVermelho');
   if (mostrar) {
     if (!b) {
@@ -666,10 +885,10 @@ function bannerVermelho(mostrar) {
 const TEXTO_NIVEL = {
   verde: 'Verde — consumo normal',
   amarelo: 'Amarelo — pico acima da curva',
-  vermelho: 'VERMELHO — provável rompimento!',
+  vermelho: 'VERMELHO — provável rompimento!'
 };
 
-function aplicarAlarme(a) {
+function aplicarAlarme (a) {
   if (!a) return;
   const nivel = a.nivel || 'verde';
   const card = $('alarmeCard');
@@ -703,12 +922,11 @@ function aplicarAlarme(a) {
     tocarAlarme(false);
   }
 
-  // botao de reconhecer so faz sentido com evento ativo
   const btnRec = document.getElementById('btnReconhecerAlarme');
   if (btnRec) btnRec.style.display = a.evento ? 'block' : 'none';
 }
 
-async function carregarAlarme() {
+async function carregarAlarme () {
   try {
     const j = await (await fetch('/api/alarme', { cache: 'no-store' })).json();
     if (j && j.ok) {
@@ -718,7 +936,7 @@ async function carregarAlarme() {
   } catch (e) { /* silencioso */ }
 }
 
-async function reconhecerAlarme() {
+async function reconhecerAlarme () {
   try {
     const r = await fetch('/api/alarme/reconhecer', { method: 'POST' });
     const j = await r.json();
@@ -726,98 +944,87 @@ async function reconhecerAlarme() {
   } catch (e) { /* silencioso */ }
 }
 
-// Grafico da curva de consumo normal (barras dos dias + linhas dos limiares)
-async function carregarCurva() {
+/* Grafico da curva de consumo normal (ECharts — barras dos dias + limiares) */
+async function carregarCurva () {
   try {
     const [jd, ja] = await Promise.all([
       fetch('/api/consumo/dias', { cache: 'no-store' }).then(r => r.json()),
-      fetch('/api/alarme', { cache: 'no-store' }).then(r => r.json()),
+      fetch('/api/alarme', { cache: 'no-store' }).then(r => r.json())
     ]);
     const dias = (jd.dias || []).slice(-14);
-    const canvas = $('cCurva');
-    const ctx = canvas.getContext('2d');
-    const dpr = window.devicePixelRatio || 1;
-    const W = canvas.clientWidth, H = canvas.clientHeight;
-    canvas.width = W * dpr; canvas.height = H * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-
     const c = (ja && ja.curva) || {};
-    const status = c.pronta
+    const pronta = !!c.pronta;
+
+    $('lbCurva').textContent = pronta
       ? 'limite amarelo ' + Number(c.limiarAmareloDiario).toFixed(0) + ' L · vermelho ' + Number(c.limiarVermelhoDiario).toFixed(0) + ' L'
       : 'aprendendo ' + (c.dias || 0) + '/' + (c.diasNecessarios || 7) + ' dias';
-    $('lbCurva').textContent = status;
 
-    if (dias.length < 2) {
-      ctx.fillStyle = '#475569'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText('sem dados suficientes', W / 2, H / 2);
-      return;
-    }
+    const chart = getChart('gCurva');
+    chart.clear();
+    if (dias.length < 2) { chart.setOption(semDados); return; }
 
-    const padL = 44, padR = 6, padT = 8, padB = 18;
-    const gw = W - padL - padR, gh = H - padT - padB;
+    const rotulos = dias.map(d => d.dia.slice(8, 10) + '/' + d.dia.slice(5, 7));
     const vals = dias.map(d => Number(d.litros) || 0);
-    let max = Math.max(...vals, c.limiarAmareloDiario || 0, 0.0001);
-    max *= 1.15;
+    const maxVal = Math.max(...vals, pronta ? c.limiarVermelhoDiario : 0, 1) * 1.15;
 
-    // linhas de limiar
-    if (c.pronta) {
-      const linhas = [
-        { v: c.limiarAmareloDiario, cor: '#f59e0b' },
-        { v: c.limiarVermelhoDiario, cor: '#ef4444' },
-      ];
-      for (const l of linhas) {
-        const y = padT + gh - (l.v / max) * gh;
-        ctx.strokeStyle = l.cor; ctx.setLineDash([5, 4]); ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = l.cor; ctx.font = '9px sans-serif'; ctx.textAlign = 'right';
-        ctx.fillText(l.v.toFixed(0) + ' L', padL - 4, y + 3);
-      }
+    const series = [{
+      name: 'Consumo do dia',
+      type: 'bar',
+      barWidth: '56%',
+      data: dias.map((d, i) => {
+        const v = vals[i];
+        let cor = '#22c55e';
+        if (pronta && v >= c.limiarVermelhoDiario) cor = '#ef4444';
+        else if (pronta && v >= c.limiarAmareloDiario) cor = '#f59e0b';
+        return {
+          value: v,
+          itemStyle: { color: gradBarra(cor, cor + '55'), borderRadius: [5, 5, 0, 0] }
+        };
+      })
+    }];
+
+    if (pronta) {
+      series.push({
+        name: 'Limite amarelo',
+        type: 'line',
+        data: dias.map(() => c.limiarAmareloDiario),
+        symbol: 'none',
+        silent: true,
+        lineStyle: { color: '#f59e0b', width: 1.3, type: 'dashed' },
+        tooltip: { show: false }
+      });
+      series.push({
+        name: 'Limite vermelho',
+        type: 'line',
+        data: dias.map(() => c.limiarVermelhoDiario),
+        symbol: 'none',
+        silent: true,
+        lineStyle: { color: '#ef4444', width: 1.3, type: 'dashed' },
+        tooltip: { show: false }
+      });
     }
 
-    // eixo Y
-    ctx.fillStyle = '#64748b'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
-    for (let i = 0; i <= 2; i++) {
-      const v = max * i / 2;
-      const y = padT + gh - (i / 2) * gh;
-      ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
-      if (i > 0) ctx.fillText(v.toFixed(0), padL - 4, y + 3);
-    }
-
-    // barras
-    const n = dias.length;
-    const bw = gw / n;
-    const bar = Math.max(3, bw * 0.62);
-    for (let i = 0; i < n; i++) {
-      const v = vals[i];
-      const h = (v / max) * gh;
-      const x = padL + i * bw + (bw - bar) / 2;
-      const y = padT + gh - h;
-      let cor = '#22c55e';
-      if (c.pronta && v >= c.limiarVermelhoDiario) cor = '#ef4444';
-      else if (c.pronta && v >= c.limiarAmareloDiario) cor = '#f59e0b';
-      ctx.fillStyle = cor + 'cc';
-      if (h > 0) {
-        ctx.beginPath();
-        ctx.roundRect ? ctx.roundRect(x, y, bar, h, 3) : ctx.rect(x, y, bar, h);
-        ctx.fill();
-      }
-      if (i % (n > 10 ? 3 : 1) === 0) {
-        ctx.fillStyle = '#64748b'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
-        const dd = dias[i].dia.slice(8, 10) + '/' + dias[i].dia.slice(5, 7);
-        ctx.fillText(dd, x + bar / 2, H - 4);
-      }
-    }
+    chart.setOption({
+      animationDuration: 600,
+      grid: { left: 46, right: 18, top: 18, bottom: 26 },
+      legend: {
+        show: pronta,
+        top: 0, right: 0,
+        itemWidth: 14, itemHeight: 8,
+        textStyle: { color: '#64748b', fontSize: 10 },
+        data: ['Consumo do dia', 'Limite amarelo', 'Limite vermelho']
+      },
+      tooltip: tooltipPadrao(1, 'L'),
+      xAxis: eixoCategoria(rotulos),
+      yAxis: { ...eixoValor(0), max: maxVal },
+      series
+    }, true);
   } catch (e) { /* silencioso */ }
 }
 
-window.addEventListener('resize', () => carregarCurva());
-
-// ============================================================
-//  Inicializacao
-// ============================================================
+/* ============================================================
+   Inicializacao
+   ============================================================ */
 atualizar();
 setInterval(atualizar, 2000);
 
@@ -832,9 +1039,14 @@ setInterval(carregarAlarme, 3000);
 carregarCurva();
 setInterval(carregarCurva, 60000);
 
-// PWA: registra service worker
+// PWA: limpa service workers e caches antigos (evita servir HTML velho)
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.getRegistrations().then((rs) => {
+    rs.forEach((r) => r.unregister().catch(() => {}));
+  }).catch(() => {});
+}
+if ('caches' in window) {
+  caches.keys().then((ks) => ks.forEach((k) => caches.delete(k))).catch(() => {});
 }
 </script>
 </body>
