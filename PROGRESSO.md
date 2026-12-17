@@ -51,11 +51,48 @@
 - Resultado (2026-12-16): 🟢 aprendizado → 🟡 pico → 🔴 rompimento em ~93 s →
   🟡 resíduo da janela → 🟢. Servidor real segue na regra de **7 dias / 2 h**.
 
+### 5. Deploy / HTTPS do app — ✅ RESOLVIDO (2026-12-17)
+- Infra: Easypanel em `https://easypanel.wzincendio.com.br` (projeto `curso`, app `control-vas`).
+- Domínio custom `controlvas.wzincendio.com.br` → DNS A `143.95.160.73` (OK).
+- **Certificado Let's Encrypt emitido** (CN `YR1`), emitido para `controlvas.wzincendio.com.br`,
+  válido até **17/03/2027**; cadeia validada (`secure: true`, sem erros de TLS).
+- `https://controlvas.wzincendio.com.br/` → **200** (app `CONTROL_VAS`, ~34 KB HTML);
+  `/api/alarme` → **200** (JSON, nível `verde`, "aprendendo" — curva de 7 dias).
+- Porta 80 → `301` para HTTPS (normal).
+- `/ .well-known/acme-challenge/probe` → 404 é normal fora do momento da emissão (renovação automática).
+- Histórico do bloqueio (diagnóstico e tentativas) em `DEPLOY-https.md`.
+
+### 6. Fundação Docker — stack completa com restart automático (2026-12-17)
+- `docker-compose.yml` (raiz de `app/`): serviços **`app`** (Node/Express, build
+  local) + **`mosquitto`** (broker MQTT próprio, `eclipse-mosquitto:2`) +
+  volumes `app-data` (`/data`, JSONs), `mqtt-data`, `mqtt-log`.
+  Ambos com `restart: unless-stopped` → sobem sozinhos se cair ou o host reiniciar.
+- `Dockerfile` endurecido: build multi-stage (deps → runtime), roda como usuário
+  `node` (non-root), `HEALTHCHECK` em `/health`.
+- `server.js`:
+  - `GET /health` (liveness: `{ok, uptime, mqtt, broker}`) — usado pelo healthcheck.
+  - `MQTT_USER`/`MQTT_PASS` (opcionais) na conexão do broker → suporta o
+    Mosquitto com senha; sem essas vars continua no `broker.hivemq.com` como antes.
+  - `fs.mkdirSync(DATA_DIR, {recursive:true})` ao iniciar (garante `/data`).
+- `mqtt/`: `mosquitto.conf` (auth por `password_file`, persistência, logs),
+  `gerar-senha.sh` (cria `mosquitto.passwd` via container), `mosquitto.passwd`
+  (placeholder ignorado no git), `README.md`.
+- `.env.example`, `.gitignore` (`.env`, `mqtt/mosquitto.passwd`),
+  `DEPLOY-docker.md` (passo a passo, health, comandos).
+- Obs.: o frontend (PWA) é servido pelo próprio Express (`public/`); não há
+  serviço separado. O "banco" ainda é JSON no volume (SQLite/Postgres é o passo 3
+  do backlog, não entrou nesta fundação).
+- Validado localmente: `node --check server.js` OK; YAML sem tabs e com
+  `app/mosquitto` + volumes + networks. Sem Docker no PC (não deu para
+  `docker compose up` aqui).
+
 ## Pendências / próximos passos
 - Firmware ESP32: LEDs/sirene e replicação do alerta via MQTT.
+- Subir o compose no servidor (Easypanel) e conferir `/health` + `mqtt: true`.
 
 ## Como retomar
 1. `cd "C:\Users\wfern\OneDrive\Área de Trabalho\CONT.VAS\app"`
 2. Testar sintaxe: `node --check server.js`
 3. Reiniciar servidor na porta 8080 (matar PID que escuta 8080 e `Start-Process node server.js`).
 4. No navegador: unregister service workers + apagar caches, depois reload.
+5. Checar HTTPS: `node -e "const tls=require('tls');const s=tls.connect({host:'143.95.160.73',servername:'controlvas.wzincendio.com.br',port:443,rejectUnauthorized:false},()=>{const c=s.getPeerCertificate();console.log(c.subject&&c.subject.CN,c.issuer&&c.issuer.O);s.end();});"` — deve mostrar `Let's Encrypt` (hoje mostra `Easypanel`).

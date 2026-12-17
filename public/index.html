@@ -1048,6 +1048,16 @@ if ('serviceWorker' in navigator) {
 if ('caches' in window) {
   caches.keys().then((ks) => ks.forEach((k) => caches.delete(k))).catch(() => {});
 }
+
+/* ============================================================
+   Plataforma de expansão: branding do site + widgets dinâmicos
+   ============================================================ */
+(function () {
+  var s = document.createElement('script');
+  s.src = 'expand.js';
+  s.defer = true;
+  document.body.appendChild(s);
+})();
 </script>
 </body>
 </html>

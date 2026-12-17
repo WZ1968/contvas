@@ -14,6 +14,17 @@ const fs = require('fs');
 const https = require('https');
 const http = require('http');
 const { criarAlarme } = require('./alarme');
+const { criarEventos } = require('./eventos');
+const { criarDispositivos } = require('./dispositivos');
+const { criarDashboards } = require('./dashboards');
+const { criarSites } = require('./sites');
+
+// ---------- Plataforma de expansão ----------
+// Barramento de eventos (desacopla fontes x consumidores)
+const eventos = criarEventos();
+
+// Data dir é computado abaixo (DATA_DIR); os registros leem dele.
+const _dataDirExpand = process.env.DATA_DIR || path.join(__dirname, 'data');
 
 const PORT = process.env.PORT || 8080;
 const HTTPS_PORT = process.env.HTTPS_PORT || 8443;
@@ -67,10 +78,13 @@ const alarme = criarAlarme({
 let ultimoNivelAlarme = 'verde';
 
 // ---------- MQTT ----------
+const MQTT_USER = process.env.MQTT_USER || '';
+const MQTT_PASS = process.env.MQTT_PASS || '';
 const client = mqtt.connect('mqtt://' + MQTT_HOST + ':' + MQTT_PORT, {
   clientId: 'contvas-app-' + Math.random().toString(16).slice(2, 10),
   reconnectPeriod: 5000,
   keepalive: 60,
+  ...(MQTT_USER ? { username: MQTT_USER, password: MQTT_PASS } : {}),
 });
 
 client.on('connect', () => {
@@ -92,6 +106,51 @@ client.on('error', (err) => {
 
 // ---------- Historico (em memoria + arquivo) ----------
 const DATA_DIR = process.env.DATA_DIR || __dirname;
+try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) { /* volume ja existe */ }
+// --- Plataforma de expansão: dispositivos / dashboards / sites ---
+// (compartilham DATA_DIR se definido; senão, vão para ./data)
+const EXPAND_DIR = path.join(DATA_DIR, '_config');
+const dispositivosReg = criarDispositivos({
+  dataDir: EXPAND_DIR,
+  sitePadrao: process.env.SITE_PADRAO || 'default',
+  dispositivoPadrao: {
+    id: process.env.DISPOSITIVO_ID || 'principal',
+    nome: 'Hidrômetro principal',
+    tipo: 'hidrometro',
+    site: process.env.SITE_PADRAO || 'default',
+    barramento: 'mqtt-padrao',
+    endereco: TOPIC_BASE,
+    ativo: true,
+  },
+  barramentoPadrao: {
+    id: 'mqtt-padrao',
+    tipo: 'mqtt',
+    nome: 'Broker MQTT principal',
+    parametros: { host: MQTT_HOST, porta: MQTT_PORT, topico_base: TOPIC_BASE },
+    ativo: true,
+  },
+});
+const dashboardsReg = criarDashboards({ dataDir: EXPAND_DIR });
+const sitesReg = criarSites({ dataDir: EXPAND_DIR, padrao: process.env.SITE_PADRAO || 'default' });
+console.log('[EXPAND] dispositivos/dashboards/sites carregados de', EXPAND_DIR);
+
+// Watchdog de dispositivos offline (marca e emite evento "dispositivo:offline")
+const DISP_OFFLINE_MS = Number(process.env.DISP_OFFLINE_MS || 5 * 60 * 1000);
+setInterval(() => {
+  try {
+    const offs = dispositivosReg.offlineApos(DISP_OFFLINE_MS);
+    for (const o of offs) eventos.emit('dispositivo:offline', o);
+  } catch (e) { console.log('[DISP] watchdog falhou:', e.message); }
+}, 60 * 1000).unref();
+
+// Quando chega uma leitura pelo MQTT, registra no dispositivo padrão
+eventos.on('leitura:principal', (ev) => {
+  try {
+    if (!ev || !ev.dados) return;
+    dispositivosReg.registrarLeitura('principal', ev.dados, { origem: ev.origem || 'mqtt' });
+  } catch (e) { console.log('[DISP] registrarLeitura falhou:', e.message); }
+});
+
 const HIST_FILE = process.env.HIST_FILE || path.join(DATA_DIR, 'historico.json');
 const HIST_MAX = Number(process.env.HIST_MAX || 5000);          // pontos guardados
 const HIST_MIN_INTERVAL_MS = Number(process.env.HIST_MIN_INTERVAL_MS || 5000);
@@ -263,6 +322,9 @@ client.on('message', (topic, payload) => {
     estado.dados = obj;
     estado.ultimaMensagem = new Date().toISOString();
     registrarHistorico(obj);
+    // emite evento no barramento + registra no dispositivo correspondente
+    eventos.emit('leitura', { dispositivo: 'principal', dados: obj, origem: 'mqtt' });
+    eventos.emit('leitura:principal', { dados: obj, origem: 'mqtt' });
     console.log('[MQTT] dados:', texto);
   } catch (e) {
     console.log('[MQTT] mensagem nao-JSON ignorada:', texto);
@@ -281,9 +343,194 @@ app.use((req, res, next) => {
 });
 app.use(express.static(path.join(__dirname, 'public')));
 
+// Liveness para Docker/Easypanel/Uptime: responde 200 se o processo esta de pe.
+// Nao exige MQTT conectado (o broker pode estar reiniciando sem derrubar o app).
+app.get('/health', (_req, res) => {
+  res.json({
+    ok: true,
+    uptime: Math.round(process.uptime()),
+    mqtt: !!estado.conectado,
+    broker: estado.broker,
+  });
+});
+
 // Estado atual (o navegador consulta periodicamente)
 app.get('/api/estado', (_req, res) => {
   res.json(estado);
+});
+
+// ============================================================
+//  PLATAFORMA DE EXPANSÃO — endpoints genéricos
+//  /api/site        identidade visual do site (multi-cliente)
+//  /api/dispositivos /api/barramentos  cadastro de dispositivos/redes
+//  /api/dashboard   dashboards configuráveis (widgets JSON)
+//  /api/eventos     métricas do barramento (debug)
+// ============================================================
+
+// Identidade do site que deve ser exibida (por ?site= / X-Site / Host / padrão)
+app.get('/api/site', (req, res) => {
+  const s = sitesReg.resolver(req);
+  if (!s) return res.status(404).json({ ok: false, erro: 'site não encontrado' });
+  res.json({ ok: true, ...s });
+});
+
+// CRUD de sites (multi-cliente com logo/cores/nome)
+app.get('/api/sites', (_req, res) => {
+  res.json({ ok: true, sites: sitesReg.listar() });
+});
+app.post('/api/sites', (req, res) => {
+  try { res.json({ ok: true, site: sitesReg.criar(req.body || {}) }); }
+  catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+});
+app.put('/api/sites/:id', (req, res) => {
+  try { res.json({ ok: true, site: sitesReg.atualizar(req.params.id, req.body || {}) }); }
+  catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+});
+app.delete('/api/sites/:id', (req, res) => {
+  try { res.json({ ok: sitesReg.remover(req.params.id) }); }
+  catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+});
+
+// Catálogo de tipos/barramentos (para formulários)
+app.get('/api/catalogo', (_req, res) => {
+  res.json({ ok: true, tipos: dispositivosReg.TIPOS, barramentos: dispositivosReg.BARRAMENTOS, widgets: dashboardsReg.TIPOS_WIDGET });
+});
+
+// CRUD de barramentos (MQTT, RS485, LoRa, Mesh, HTTP, serial...)
+app.get('/api/barramentos', (_req, res) => {
+  res.json({ ok: true, barramentos: dispositivosReg.listarBarramentos() });
+});
+app.post('/api/barramentos', (req, res) => {
+  try { res.json({ ok: true, barramento: dispositivosReg.criarBarramento(req.body || {}) }); }
+  catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+});
+app.put('/api/barramentos/:id', (req, res) => {
+  try { res.json({ ok: true, barramento: dispositivosReg.atualizarBarramento(req.params.id, req.body || {}) }); }
+  catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+});
+app.delete('/api/barramentos/:id', (req, res) => {
+  try { res.json({ ok: dispositivosReg.removerBarramento(req.params.id) }); }
+  catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+});
+
+// CRUD de dispositivos (sensores, hidrômetros, relés, bombas, ESP32...)
+app.get('/api/dispositivos', (req, res) => {
+  res.json({ ok: true, dispositivos: dispositivosReg.listarDispositivos(req.query || {}) });
+});
+app.post('/api/dispositivos', (req, res) => {
+  try { res.json({ ok: true, dispositivo: dispositivosReg.criarDispositivo(req.body || {}) }); }
+  catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+});
+app.put('/api/dispositivos/:id', (req, res) => {
+  try { res.json({ ok: true, dispositivo: dispositivosReg.atualizarDispositivo(req.params.id, req.body || {}) }); }
+  catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+});
+app.delete('/api/dispositivos/:id', (req, res) => {
+  try { res.json({ ok: dispositivosReg.removerDispositivo(req.params.id) }); }
+  catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+});
+
+// Ingestão genérica de leituras (qualquer barramento: RS485, LoRa, Mesh, HTTP...)
+// POST /api/dispositivos/:id/leitura  { ...dados }
+// POST /api/ingestao { dispositivo, barramento, dados }  (gateway/ponte única)
+app.post('/api/dispositivos/:id/leitura', (req, res) => {
+  const r = dispositivosReg.registrarLeitura(req.params.id, req.body || {}, { origem: 'http' });
+  if (!r) return res.status(404).json({ ok: false, erro: 'dispositivo não encontrado' });
+  eventos.emit('leitura', { dispositivo: r.id, dados: req.body || {}, origem: 'http' });
+  res.json({ ok: true, id: r.id, vistoEm: r.estado.vistoEm });
+});
+app.post('/api/ingestao', (req, res) => {
+  const { dispositivo, barramento, dados } = req.body || {};
+  if (!dispositivo) return res.status(400).json({ ok: false, erro: 'informe dispositivo' });
+  const r = dispositivosReg.registrarLeitura(dispositivo, dados || {}, { origem: barramento || 'ingestao' });
+  if (!r) return res.status(404).json({ ok: false, erro: 'dispositivo não encontrado: ' + dispositivo });
+  eventos.emit('leitura', { dispositivo: r.id, dados: dados || {}, origem: barramento || 'ingestao' });
+  res.json({ ok: true, id: r.id, vistoEm: r.estado.vistoEm });
+});
+
+// Dashboards configuráveis
+app.get('/api/dashboards', (_req, res) => {
+  res.json({ ok: true, dashboards: dashboardsReg.listar() });
+});
+app.post('/api/dashboards', (req, res) => {
+  try { res.json({ ok: true, dashboard: dashboardsReg.criar(req.body || {}) }); }
+  catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+});
+app.put('/api/dashboards/:id', (req, res) => {
+  try { res.json({ ok: true, dashboard: dashboardsReg.atualizar(req.params.id, req.body || {}) }); }
+  catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+});
+app.delete('/api/dashboards/:id', (req, res) => {
+  try { res.json({ ok: dashboardsReg.remover(req.params.id) }); }
+  catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+});
+app.post('/api/dashboards/:id/widgets', (req, res) => {
+  try { res.json({ ok: true, widget: dashboardsReg.adicionarWidget(req.params.id, req.body || {}) }); }
+  catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+});
+app.put('/api/dashboards/:id/widgets/:wid', (req, res) => {
+  try { res.json({ ok: true, widget: dashboardsReg.atualizarWidget(req.params.id, req.params.wid, req.body || {}) }); }
+  catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+});
+app.delete('/api/dashboards/:id/widgets/:wid', (req, res) => {
+  try { res.json({ ok: dashboardsReg.removerWidget(req.params.id, req.params.wid) }); }
+  catch (e) { res.status(400).json({ ok: false, erro: e.message }); }
+});
+
+// Dashboard resolvido (widgets + valores atuais) p/ o site/domínio atual
+// GET /api/dashboard            -> dashboard padrão (ou do site no Host/?site)
+// GET /api/dashboard?id=xxx     -> dashboard específico
+function ctxDashboard () {
+  return {
+    leituraDe (id) {
+      if (id === 'principal') return estado.dados || {};
+      const d = dispositivosReg.obterDispositivo(id);
+      return (d && d.estado && d.estado.ultimaLeitura) || {};
+    },
+    historicoDe (canal) {
+      const mapa = { vazao_lpm: 'vazao', total_l: 'total', temp_c: 'temp', umid_pct: 'umid', pres_hpa: 'pres', rssi: 'rssi' };
+      const k = mapa[canal] || canal;
+      return historico.map((p) => ({ t: p.t, v: p[k] }));
+    },
+    apiLocal (caminho) {
+      // resolve apenas o que o dashboard precisa para tipos 'barra'
+      try {
+        if (String(caminho).startsWith('/api/consumo/horas')) {
+          const n = Number((caminho.match(/\d+/) || [7])[0] || 7);
+          return respostaConsumoHoras(n);
+        }
+      } catch (e) { /* ignora */ }
+      return null;
+    },
+  };
+}
+
+// Helpers para não duplicar a lógica de /api/consumo/horas
+function respostaConsumoHoras (nDias) {
+  const dias = Object.keys(diario).sort().slice(-nDias);
+  const soma = new Array(24).fill(0);
+  for (const dia of dias) {
+    const h = porHora[dia] || [];
+    for (let i = 0; i < 24; i++) soma[i] += (h[i] || 0);
+  }
+  return {
+    diasConsiderados: dias.length,
+    horas: soma.map((v, i) => ({ hora: i, litros: Number(v.toFixed(4)) })),
+  };
+}
+
+app.get('/api/dashboard', (req, res) => {
+  const site = sitesReg.resolver(req);
+  const alvo = req.query.id
+    ? dashboardsReg.obter(String(req.query.id))
+    : dashboardsReg.buscarPorSite((site && site.site) || 'default', null);
+  if (!alvo) return res.status(404).json({ ok: false, erro: 'sem dashboard configurado' });
+  res.json({ ok: true, dashboard: dashboardsReg.montarResposta(alvo.id, ctxDashboard()) });
+});
+
+// Diagnóstico do barramento de eventos
+app.get('/api/eventos', (_req, res) => {
+  res.json({ ok: true, ...eventos.stats() });
 });
 
 // Estado do alarme de vazao anormal / provavel rompimento
@@ -543,6 +790,25 @@ app.post('/api/comando', (req, res) => {
   }
 
   res.status(400).json({ ok: false, erro: 'Comando desconhecido: ' + comando });
+});
+
+// Comando genérico por dispositivo (expansão: relé, bomba, ESP32 em outro
+// barramento...). Aqui o comando é registrado; drivers específicos podem
+// ouvir o evento "comando" e despachar via RS485/LoRa/Mesh/HTTP.
+// POST /api/dispositivos/:id/comando  { comando, valor }
+app.post('/api/dispositivos/:id/comando', (req, res) => {
+  const d = dispositivosReg.obterDispositivo(req.params.id);
+  if (!d) return res.status(404).json({ ok: false, erro: 'dispositivo não encontrado' });
+  const { comando, valor } = req.body || {};
+  if (!comando) return res.status(400).json({ ok: false, erro: 'informe comando' });
+  const permitidos = d.comandos || [];
+  if (permitidos.length && !permitidos.includes(comando)) {
+    return res.status(400).json({ ok: false, erro: 'comando não suportado: ' + comando, permitidos });
+  }
+  dispositivosReg.registrarComando(d.id, comando, valor);
+  eventos.emit('comando', { dispositivo: d.id, comando, valor: valor ?? null });
+  // compat: dispositivos no barramento MQTT padrão ainda usam /api/comando
+  res.json({ ok: true, dispositivo: d.id, comando, valor: valor ?? null });
 });
 
 // ---------- Start ----------

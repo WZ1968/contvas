@@ -10,3 +10,12 @@ simulacao/*.log
 # dados de runtime (ficam no volume /data no servidor)
 historico.json
 diario.json
+
+# segredos / runtime do docker (o .env.example fica versionado)
+.env
+mqtt/mosquitto.passwd
+
+# dados de sites/dispositivos/dashboards (por cliente) — runtime, não versionar
+_config/
+_config-dev/
+data/

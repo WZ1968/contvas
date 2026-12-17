@@ -1,0 +1,97 @@
+# CONTROL_VAS - stack de producao (app + broker MQTT + persistencia)
+# -------------------------------------------------------------------
+# Subir tudo:        docker compose up -d --build
+# Ver logs:          docker compose logs -f
+# Parar:             docker compose down
+# Reiniciar um so:   docker compose restart app
+#
+# Todos os servicos usam "restart: unless-stopped": o Docker sobe de novo
+# sozinho se o processo/container cair, e tambem na volta da maquina.
+# O Easypanel consegue importar este compose (Servico do tipo Compose).
+
+name: control-vas
+
+services:
+  # ------------------------------------------------------------------
+  # Backend + PWA (Node/Express) - porta HTTP 8080 (TLS e do proxy/easypanel)
+  # ------------------------------------------------------------------
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: control-vas-app:latest
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      HTTPS: "0"                       # TLS terminado no proxy (Traefik/Easypanel)
+      DATA_DIR: /data
+      # MQTT -> broker interno (nome do servico abaixo). Credenciais em mqtt/mosquitto.passwd
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      MQTT_TOPIC_BASE: contvas/hidrometro
+      # Credenciais do broker (crie .env a partir de .env.example; sem .env
+      # o app conecta anonimo - use isso so em teste local).
+      MQTT_USER: ${MQTT_USER:-}
+      MQTT_PASS: ${MQTT_PASS:-}
+      # Limiares do alarme (opcionais - padrao em alarme.js)
+      # ALARME_MIN_DIAS: "7"
+      # ALARME_LIMIAR_AMARELO: "1.6"
+      # ALARME_LIMIAR_VERMELHO_DIA: "5"
+      # ALARME_LIMIAR_VERMELHO_VAZAO: "4"
+      # ALARME_JANELA_MS: "7200000"
+    # As credenciais MQTT vem de ${MQTT_USER}/${MQTT_PASS} (acima), que o
+    # compose interpola do .env se ele existir; sem .env, usa os defaults.
+    volumes:
+      - app-data:/data                 # diario.json + historico.json (sobrevive a restart/redeploy)
+    ports:
+      # So para acesso local direto; em producao o proxy do Easypanel acessa
+      # pela rede interna em app:8080. Remova se nao precisar expor no host.
+      - "8080:8080"
+    depends_on:
+      mosquitto:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - control-vas
+
+  # ------------------------------------------------------------------
+  # Broker MQTT self-hosted (Mosquitto) - substitui broker.hivemq.com
+  # Aceita conexao de ESP32 na rede local/servidor (porta 1883) e do app
+  # pela rede interna do compose (mosquitto:1883).
+  # ------------------------------------------------------------------
+  mosquitto:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    ports:
+      # Exponha 1883 apenas se os ESP32 vao publicar direto neste broker.
+      # Em servidores com firewall, libere/limite conforme a rede dos ESPs.
+      - "1883:1883"
+    volumes:
+      - ./mqtt/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mqtt/mosquitto.passwd:/mosquitto/config/mosquitto.passwd:ro
+      - mqtt-data:/mosquitto/data
+      - mqtt-log:/mosquitto/log
+    healthcheck:
+      # Checa so se a porta 1883 esta aceitando conexao (nao exige credenciais)
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 1883 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks:
+      - control-vas
+
+volumes:
+  app-data:
+  mqtt-data:
+  mqtt-log:
+
+networks:
+  control-vas:
+    driver: bridge
